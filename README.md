@@ -342,6 +342,7 @@ installed and driven. Only use code you trust.
 ## Tests
 
 ```sh
-python dag.py       # dag.py    — 9 unit tests
-python pdflow.py    # pdflow.py — deterministic unit test + metronome demo
+python dag.py                      # dag.py    — 9 unit tests
+python pdflow.py                   # pdflow.py — deterministic unit test + metronome demo
+python -m agent.test_pipeline      # mocked OpenAI-compatible endpoint, runs create/connect/send/run
 ```
