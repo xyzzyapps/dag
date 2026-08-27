@@ -203,6 +203,53 @@ async def main():
 asyncio.run(main())
 ```
 
+---
+
+## node agent — a LangChain CLI that writes one node
+
+`agent/` is a small LangChain CLI. You describe a **single node** in plain
+language and it emits the implementation for exactly one node, grounded on the
+real API of whichever engine you target. It never executes generated code — it
+only prints it.
+
+```sh
+# one-shot
+python -m agent.cli --engine dag 'a gain node that outputs x*2'
+python -m agent.cli --engine pdflow 'a metro banging every 100ms'
+
+# interactive REPL
+python -m agent.cli --engine dag --interactive
+```
+
+Set a provider key to choose the model (the CLI auto-detects):
+
+```sh
+export OPENAI_API_KEY=...     # -> ChatOpenAI (AGENT_MODEL or gpt-4o-mini)
+export ANTHROPIC_API_KEY=...  # -> ChatAnthropic (AGENT_MODEL or claude-sonnet-4-...)
+export AGENT_MODEL=...        # optional model override
+```
+
+| File | Role |
+|---|---|
+| `agent/cli.py` | `argparse` entry point — one-shot and REPL modes. |
+| `agent/agent.py` | Builds the chat model, wires the prompt to `with_structured_output`, and validates the generated code with `compile()` (parse-only, never executed). |
+| `agent/schemas.py` | Pydantic structured output (`GeneratedNode`) so the code is reliably extractable. |
+| `agent/context.py` | Distilled API reference for `dag` / `pdflow`, injected into the prompt so the output matches the real engine. |
+
+Example output for the `dag` engine:
+
+```python
+// gain_node: doubles a float parameter
+
+import dag
+
+def gain_node(parents, params):
+    return params["x"] * 2
+
+# usage
+d.add_node("gain", func=gain_node, params={"x": 1})
+```
+
 ## Tests
 
 ```sh
