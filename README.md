@@ -267,6 +267,78 @@ def gain_node(parents, params):
 d.add_node("gain", func=gain_node, params={"x": 1})
 ```
 
+---
+
+## workbench — build and drive a whole graph from the CLI
+
+`workbench.py` is the interactive CLI that ties it together: you **create**
+nodes (via the agent, or verbatim), **connect** them, **send** inputs, and
+**run** the whole graph. It holds a live `dag.DAG` or `pdflow.Patch` and drives
+whichever engine is active — no abstraction layer.
+
+```sh
+python workbench.py --engine pdflow        # interactive REPL (default engine pdflow)
+python workbench.py --engine dag           # start on the dag engine
+python workbench.py --engine dag "list"    # run a single command then exit
+```
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `engine <dag\|pdflow>` | Switch the engine (starts a fresh graph). |
+| `create <description>` | Generate ONE node via the agent and install it. |
+| `node <name> [code]` | Install a node verbatim. With no inline code, paste a block terminated by `end`. |
+| `connect <src> <dst>` | Wire `src -> dst` (`add_edge` / `wire`). |
+| `send <node> <value>` | Drive an input (`set_params` / post a message). |
+| `run [node]` | `dag`: evaluate + print; `pdflow`: flush + print output. |
+| `list` | Show the graph (nodes/parents, or cables). |
+| `help` / `quit` | Help / exit. |
+
+Node addresses take optional port suffixes, matching the pdflow parser:
+`name` (out0/in0), `name.N` (outlet N), `name@N` (inlet N).
+
+### A session
+
+```sh
+$ python workbench.py --engine pdflow
+workbench (engine=pdflow, model=auto)
+type 'help' for commands, 'quit' to exit
+
+wb> node d
+>> paste code for `d`, then type 'end' on its own line
+class Double(Node):
+    async def handle(self, msg, inlet):
+        if inlet == 0 and msg.selector == 'float':
+            self.send(0, Message.float_(float(msg.args[0]) * 2))
+end
+[node] installed d
+
+wb> node p
+>> paste code for `p`, then type 'end' on its own line
+class Out(Node):
+    async def handle(self, msg, inlet):
+        if inlet == 0:
+            self.patch.log(f"[out] {msg}")
+            self.send(0, msg)
+end
+[node] installed p
+
+wb> connect d p
+[connect] d -> p
+
+wb> send d 21
+wb> run
+[out] 42
+```
+
+For the `dag` engine, `send <node> <value>` sets `params["value"]` and
+`run <node>` evaluates it — so a standalone transform can be driven without
+connecting anything.
+
+Security note: `create`/`node` execute the generated code so it can actually be
+installed and driven. Only use code you trust.
+
 ## Tests
 
 ```sh

@@ -44,6 +44,13 @@ Rules for the node you generate:
     parents["parent_name"]; guard with .get() when the input is optional.
   * Do NOT call add_node/add_edge inside the func — that is done by the caller.
   * Keep it side-effect free; the engine handles caching and invalidation.
+
+Driving convention (the workbench CLI):
+  * `send <node> <value>` sets params["value"] on that node.
+  * `run <node>` evaluates it and prints the result.
+  So a standalone transform should read the driving value from
+  params.get("value") — e.g.  return params.get("value", 0) * 2.
+  When a node is chained, read the upstream value from parents["name"].
 """
 
 PDFLOW_CONTEXT = """\
