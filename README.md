@@ -1,6 +1,19 @@
 ![Built by DeepSeek](https://img.shields.io/badge/Built%20by-DeepSeek-4D6BFE?style=flat-square)
 
-# dag.py — a small DAG evaluation engine
+# test_flow — small visual-programming engines
+
+Two minimal, dependency-driven engines that model the ideas behind two very
+different kinds of node-based systems — a DAG evaluation engine (`dag.py`) and
+a Pure Data–style dataflow engine (`pdflow.py`).
+
+| Module | Models | Model |
+|---|---|---|
+| `dag.py` | A lazy, memoizing computation graph with dirty propagation | Foundry **Nuke** (compositing), spreadsheet graphs |
+| `pdflow.py` | A concurrent message-passing dataflow engine on asyncio | **Pure Data** / Max/MSP patch cables |
+
+---
+
+## dag.py — a small DAG evaluation engine
 
 A minimal, dependency-ordered computation graph with lazy evaluation,
 incremental invalidation, and hash-keyed caching. Modeled on the core ideas
@@ -85,8 +98,114 @@ conceptually is before you add images, memory management, time, threading, and
 knobs. Everything after that in Nuke ("what it implements on top") is listed
 above.
 
+---
+
+## pdflow.py — a tiny Pure Data–style dataflow engine
+
+A tiny Pure Data–style dataflow engine built on `asyncio`. Where `dag.py` is a
+*computation* graph (values pulled on demand), `pdflow.py` is a *message* graph
+(messages pushed through cables as they arrive). Every node is a long-lived
+coroutine that demuxes its inlets and dispatches one message at a time to its
+`handle()`.
+
+```python
+import asyncio
+from pdflow import Patch, Float, Arith, MessageNode, Message, Print
+
+async def main():
+    patch = Patch("units")
+    f = patch.add(Float(0.0))              # [f 0]
+    add = patch.add(Arith("+", 1))         # [+ 1]
+    msg = patch.add(MessageNode(Message.float_(7.0)))  # [msg 7]
+    out = patch.add(Print("result"))       # [print result]
+
+    patch.wire(f, 0, add, 0)               # f -> +1
+    patch.wire(add, 0, out, 0)             # +1 -> print
+    patch.wire(msg, 0, out, 0)             # msg -> print (fan-in on print.in0)
+
+    await patch.start()
+    patch.post(f, Message.float_(41.0), inlet=1)   # store 41 in the cold inlet
+    patch.post(f, Message.bang(), inlet=0)         # hot bang: 41 -> +1 -> 42
+    await patch.wait_idle()                        # run until quiescent
+    await patch.stop()
+
+asyncio.run(main())
+# [pdflow units] ... (see below)
+```
+
+## Concepts
+
+| Piece | Role |
+|---|---|
+| `Message` | A Pd message: a `selector` (`bang`, `float`, `symbol`, `list`, …) plus args. Immutable. |
+| `Inlet` / `Outlet` | Typed ports. Every inlet owns an unbounded `asyncio.Queue` (no backpressure — just like Pure Data). |
+| `Cable` | A directed connection `outlet -> inlet`. Disconnectable. |
+| `Node` | A processing unit subclassing `Node` and overriding `handle(msg, inlet)`. |
+| `Patch` | A canvas owning nodes + cables; `start()`, `stop()`, `wait_idle()`. |
+
+## Pure Data semantics kept
+
+- **Hot / cold inlets** — inlet 0 is "hot": receiving there triggers
+  computation. Inlets > 0 are "cold": they only update stored state.
+- **`[t b b]` discharge order** — outlets fire *right-most first*.
+- **`[f x]`** — stores on its cold inlet; stores *and* emits on its hot inlet;
+  a hot bang emits the stored value without storing.
+- **FIFO message order** — connections are queues, so order along any single
+  path is preserved; nodes run concurrently with each other.
+
+## Execution model
+
+Each `Node` is a long-lived task that demuxes its inlets with `asyncio.wait`
+and dispatches one message at a time to `handle()`. Connections are FIFO queues;
+`patch.post(...)` injects messages from outside and
+`await patch.wait_idle()` runs the graph until quiescent (deterministic tests),
+or run the built-in `[metro]` for a living, self-driving patch.
+
+## Built-in objects (a small Pd-ish library)
+
+| Object | Behavior |
+|---|---|
+| `[bang]` / `Passthrough` | Hot messages pass straight through to outlet 0. |
+| `[f init]` / `Float` | Store-and-forward float. |
+| `[+ n]` `[- n]` `[* n]` `[/ n]` `[% n]` / `Arith` | Arithmetic on hot inlet floats. |
+| `[t b f s]` / `Trigger` | Bang/float/symbol splitters; right-most first. |
+| `[print tag]` / `Print` | Logs messages to the patch log sink and echoes them. |
+| `[msg ...]` / `MessageNode` | Stores a message, emits it on a hot bang. |
+| `[metro ms]` / `Metro` | Bangs its outlet every `ms` ms; toggled by a bang on its inlet. |
+
+## Text description language
+
+`parse_patch(src)` builds a patch from Pd-flavoured text lines. Every
+non-empty line is a chain `A -> B -> C`; `.N` selects outlet N of the left
+node, `@N` selects inlet N of the right node, identical object text (e.g.
+`[f 0]`) is the *same* node everywhere, and `#` starts a comment.
+
+```python
+import asyncio
+from pdflow import parse_patch
+
+DEMO = """\
+# metronome / counter / scaler patch
+[metro 500] -> [t b b]
+[t b b].1 -> [f 0]
+[f 0] -> [+ 1] -> [print count]
+[+ 1] -> [f 0]@1
+[f 0] -> [* 10] -> [print scaled]
+[t b b].0 -> [print beat]
+"""
+
+async def main():
+    patch = parse_patch(DEMO)
+    await patch.start()
+    await asyncio.sleep(2.0)   # let the metronome run
+    await patch.stop()
+
+asyncio.run(main())
+```
+
 ## Tests
 
 ```sh
-python dag.py       # 9 unit tests
+python dag.py       # dag.py    — 9 unit tests
+python pdflow.py    # pdflow.py — deterministic unit test + metronome demo
 ```
