@@ -221,13 +221,30 @@ python -m agent.cli --engine pdflow 'a metro banging every 100ms'
 python -m agent.cli --engine dag --interactive
 ```
 
-Set a provider key to choose the model (the CLI auto-detects):
+Set an OpenAI-compatible provider. The agent only targets OpenAI-compatible
+endpoints (`/v1/chat/completions`), so it works with OpenAI, Ollama, DeepSeek,
+OpenRouter, Groq, vLLM, LM Studio, and friends:
 
 ```sh
-export OPENAI_API_KEY=...     # -> ChatOpenAI (AGENT_MODEL or gpt-4o-mini)
-export ANTHROPIC_API_KEY=...  # -> ChatAnthropic (AGENT_MODEL or claude-sonnet-4-...)
-export AGENT_MODEL=...        # optional model override
+# OpenAI
+export OPENAI_API_KEY=...
+export OPENAI_MODEL=gpt-4o-mini          # optional (defaults to gpt-4o-mini)
+
+# Any OpenAI-compatible provider (e.g. DeepSeek)
+export OPENAI_API_KEY=...
+export OPENAI_BASE_URL=https://api.deepseek.com
+export OPENAI_MODEL=deepseek-chat
+
+# Keyless local provider (e.g. Ollama)
+export OPENAI_BASE_URL=http://localhost:11434/v1
+export OPENAI_MODEL=llama3.2
 ```
+
+| Variable | Meaning |
+|---|---|
+| `OPENAI_API_KEY` | API key (a dummy `not-needed` is used when only `OPENAI_BASE_URL` is set). |
+| `OPENAI_BASE_URL` | Provider base URL; defaults to the OpenAI endpoint when unset. |
+| `OPENAI_MODEL` / `AGENT_MODEL` | Model name (defaults to `gpt-4o-mini`). |
 
 | File | Role |
 |---|---|

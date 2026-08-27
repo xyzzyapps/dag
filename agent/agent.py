@@ -5,11 +5,19 @@ LLM on the engine's real API, tells it to produce exactly one node, and returns
 a structured :class:`GeneratedNode`. The generated code is validated
 syntactically with :func:`compile` before it is shown.
 
-Model selection is env-driven so the same CLI works with different providers:
+Only **OpenAI-compatible providers** are supported. ``ChatOpenAI`` talks to any
+endpoint exposing an OpenAI-style ``/v1/chat/completions`` API — OpenAI itself,
+Ollama, DeepSeek, OpenRouter, Groq, vLLM, LM Studio, and friends. Configuration
+is env-driven:
 
-  * OPENAI_API_KEY    -> ChatOpenAI     (AGENT_MODEL or gpt-4o-mini)
-  * ANTHROPIC_API_KEY -> ChatAnthropic  (AGENT_MODEL or claude-sonnet-4-...)
-  * neither           -> raises a helpful RuntimeError.
+  * OPENAI_API_KEY    — the API key (dummy "not-needed" for local/keyless).
+  * OPENAI_BASE_URL   — full base URL for a non-OpenAI provider, e.g.
+                        ``http://localhost:11434/v1`` for Ollama or
+                        ``https://api.deepseek.com`` for DeepSeek.
+  * OPENAI_MODEL      — model name (falls back to AGENT_MODEL, then gpt-4o-mini).
+
+If neither OPENAI_API_KEY nor OPENAI_BASE_URL is set, a helpful RuntimeError is
+raised.
 """
 
 from __future__ import annotations
@@ -38,21 +46,41 @@ PROMPT = ChatPromptTemplate.from_messages(
 
 
 def make_llm(model: str | None = None):
-    """Build a chat model from the available environment credentials."""
-    model = model or os.environ.get("AGENT_MODEL") or ""
-    if os.environ.get("OPENAI_API_KEY"):
-        from langchain_openai import ChatOpenAI
+    """Build an OpenAI-compatible chat model from the environment.
 
-        return ChatOpenAI(model=model or "gpt-4o-mini", temperature=0, timeout=120)
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        from langchain_anthropic import ChatAnthropic
+    Uses ``ChatOpenAI``, which talks to any OpenAI-style chat-completions
+    endpoint. Configuration is read from the environment:
 
-        return ChatAnthropic(
-            model=model or "claude-sonnet-4-20250514", temperature=0, timeout=120
+    * ``OPENAI_BASE_URL`` — provider base URL (OpenAI default if unset). For a
+      keyless local provider such as Ollama set this to e.g.
+      ``http://localhost:11434/v1``.
+    * ``OPENAI_API_KEY``  — the key; defaults to a dummy for keyless providers.
+    * ``OPENAI_MODEL`` / ``AGENT_MODEL`` — the model name.
+    """
+    model = (
+        model
+        or os.environ.get("OPENAI_MODEL")
+        or os.environ.get("AGENT_MODEL")
+        or "gpt-4o-mini"
+    )
+    api_key = os.environ.get("OPENAI_API_KEY")
+    base_url = os.environ.get("OPENAI_BASE_URL")
+    if not api_key and not base_url:
+        raise RuntimeError(
+            "No OpenAI-compatible provider configured. Set OPENAI_API_KEY "
+            "(and OPENAI_BASE_URL for non-OpenAI providers), or just "
+            "OPENAI_BASE_URL for a keyless local provider like Ollama. "
+            "Set OPENAI_MODEL to pick the model."
         )
-    raise RuntimeError(
-        "No LLM credentials found. Set OPENAI_API_KEY or ANTHROPIC_API_KEY "
-        "(optionally AGENT_MODEL to pick a model)."
+
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model=model,
+        temperature=0,
+        timeout=120,
+        api_key=api_key or "not-needed",
+        base_url=base_url or None,
     )
 
 
